@@ -1,0 +1,899 @@
+---
+title: "Yang_Benjamin"
+author: "Brad Yang"
+date: "2025-01-08"
+output: html_document
+---
+
+# set up
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(ggplot2) 
+library(reshape2)
+library(ggpubr)
+library(grid)
+library(ggdist)
+library(stats)
+library(BayesFactor)
+theme_set(theme_minimal())
+
+setwd("C:/Users/runha/Box/runhanyang/Independent_Studies/Yang_Benjamin")
+
+# E1 beh data 
+all_data_1 <- read.csv("E1_data.csv")
+
+# E2 beh data 
+all_data_2 <- read.csv("E2_data.csv")
+
+# E2 sim data 
+all_sdt_sim <- read.csv("sdtoutput.csv")
+all_sw_sim <- read.csv("swoutput.csv")
+
+all_data_2$cond = factor(all_data_2$cond, levels=c('SP','ctrl'))
+all_data_2$setSize = factor(all_data_2$setSize, levels=c(2,4,8))
+
+```
+
+# Experiment 1 
+
+## plot for behavioral data 
+
+```{r E1 plot for data}
+
+agg_sub_cond_block = aggregate(accuracy ~ subnum + cond + blocks, data = all_data_1, FUN = mean)
+
+data_plot <- agg_sub_cond_block %>% 
+  group_by(cond, blocks) %>% 
+  summarise(acc_group = mean(accuracy),
+            acc_sem = (sd(accuracy)/sqrt(length(accuracy))))
+
+
+data_plot$cond = factor(data_plot$cond, levels=c("self-pacing", "control"))
+
+ggplot(data_plot, aes(x = blocks, y = acc_group, group = cond, color = cond)) + 
+  geom_point(size = 4) + 
+  geom_errorbar(data=data_plot, aes(x = blocks, y = acc_group, 
+                                   ymin = acc_group-acc_sem, ymax = acc_group+acc_sem), 
+                linewidth=0.5, width=0.1) +
+  geom_line(data = data_plot[c(1,2,7,8),],aes(x = blocks, y = acc_group, group = cond, color = cond), 
+            linewidth = 1.6) + 
+  geom_line(data = data_plot[c(3,4,9,10),],aes(x = blocks, y = acc_group, group = cond, color = cond), 
+            linewidth = 1.6) + 
+  geom_line(data = data_plot[c(5,6,11,12),],aes(x = blocks, y = acc_group, group = cond, color = cond), 
+            linewidth = 1.6) + 
+  geom_segment(x = 2.5, y = 0.58, xend = 2.5, yend = 0.99, 
+               linetype = "dashed", linewidth = 1.6, color = "black") + 
+  geom_segment(x = 4.5, y = 0.58, xend = 4.5, yend = 0.99, 
+               linetype = "dashed", linewidth = 1.6, color = "black") + 
+  annotate(geom="text", x=c(2.5,4.5), y=1.01, label="break", size=6) + 
+  coord_cartesian(ylim = c(0.6, 1), clip = "off") + 
+  annotate(geom="text", x=5.4, y=0.65, label="self-pacing", size=8, color="coral", fontface="bold") + 
+  annotate(geom="text", x=5.4, y=0.62, label="control", size=8, color="darkgrey", fontface="bold") + 
+  scale_color_manual(values = c("coral","darkgrey")) + 
+  labs(title = "", y = "Proportion correct", x = "Block", color = "cond") + 
+  scale_x_continuous(breaks = seq(1,6)) + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.position = "none")
+
+```
+
+## accuracy sp vs ct
+
+```{r E1 stat accuracy}
+
+agg_sub_cond <-  aggregate(accuracy ~ subnum + cond, data = all_data_1, FUN = mean)
+sp_acc <- agg_sub_cond[which(agg_sub_cond$cond == "self-pacing"),]$accuracy
+mean(sp_acc)
+sd(sp_acc)
+ct_acc <- agg_sub_cond[which(agg_sub_cond$cond == "control"),]$accuracy
+mean(ct_acc)
+sd(ct_acc)
+
+t.test(sp_acc, ct_acc, paired = T, alternative = "greater")
+
+agg_sub_cond_2 <- agg_sub_cond %>%
+  mutate(subnum = ifelse(subnum>100, subnum-100, subnum))
+agg_sub_cond_2 <- reshape(agg_sub_cond_2, idvar = "subnum", timevar = "cond", direction = "wide")
+
+# write.csv(agg_sub_cond_2, "agg_sub_cond_2.csv")
+
+bf_test_rt = ttestBF(sp_acc, ct_acc, paired = T, rscale = 0.707, nullInterval = c(0, Inf))
+exp(bf_test_rt@bayesFactor$bf)
+
+agg_sub_rest <-  aggregate(accuracy ~ subnum + blocks, data = all_data_1, FUN = mean)
+bf_acc <- agg_sub_rest[which(agg_sub_rest$blocks %in% c(2,4)),]$accuracy
+bf_acc <- (bf_acc[1:50] + bf_acc[51:100])/2
+
+mean(bf_acc)
+sd(bf_acc)
+
+
+af_acc <- agg_sub_rest[which(agg_sub_rest$blocks %in% c(3,5)),]$accuracy
+af_acc <- (af_acc[1:50] + af_acc[51:100])/2
+
+mean(af_acc)
+sd(af_acc)
+
+t.test(bf_acc, af_acc, paired = T, alternative = "less")
+
+agg_sub_rest_2 <- data.frame(cbind(bf_acc, af_acc))
+
+# write.csv(agg_sub_rest_2, "agg_sub_rest_2.csv")
+
+bf_test_rt = ttestBF(bf_acc, af_acc, paired = T, rscale = 0.707, nullInterval = c(0, Inf))
+exp(bf_test_rt@bayesFactor$bf)
+
+```
+
+# Experiment 2 
+
+## contrast check 
+
+```{r E2 contrast check}
+
+all_contrast <- all_data_2 %>% 
+  group_by(subnum, cond) %>% 
+  summarise(sub_contrast = mean(contrast))
+
+sp_contrast <- all_contrast[which(all_contrast$cond=="SP"),]$sub_contrast
+ct_contrast <- all_contrast[which(all_contrast$cond=="ctrl"),]$sub_contrast
+
+mean(sp_contrast)
+sd(sp_contrast)
+
+mean(ct_contrast)
+sd(ct_contrast)
+
+t.test(sp_contrast, ct_contrast, paired = FALSE)
+
+```
+
+## statistics for accuracy
+
+```{r E2 contrast check}
+
+# conditional comparison
+all_accuracy <- all_data_2 %>% 
+  group_by(subnum, cond) %>% 
+  summarise(sub_acc = mean(accuracy))
+
+sp_acc <- all_accuracy[which(all_accuracy$cond=="SP"),]$sub_acc
+ct_acc <- all_accuracy[which(all_accuracy$cond=="ctrl"),]$sub_acc
+
+mean(sp_acc)
+sd(sp_acc)
+
+mean(ct_acc)
+sd(ct_acc)
+
+t.test(sp_acc, ct_acc, paired = TRUE, alternative = "greater")
+
+all_accuracy_2 <- all_accuracy %>%
+  mutate(subnum = ifelse(subnum>1000, subnum-1000, subnum) ,
+         cond = as.character(cond))
+all_accuracy_2 <- dcast(all_accuracy_2, subnum ~ cond)
+write.csv(all_accuracy_2, "all_accuracy_2.csv")
+
+# set size of 2 
+all_accuracy <- all_data_2 %>% 
+  group_by(subnum, cond, setSize) %>% 
+  summarise(sub_acc = mean(accuracy)) %>% 
+  filter(setSize == 2) %>% 
+  ungroup()
+
+sp_acc <- all_accuracy[which(all_accuracy$cond=="SP"),]$sub_acc
+ct_acc <- all_accuracy[which(all_accuracy$cond=="ctrl"),]$sub_acc
+
+mean(sp_acc)
+sd(sp_acc)
+
+mean(ct_acc)
+sd(ct_acc)
+
+t.test(sp_acc, ct_acc, paired = TRUE, alternative = "greater")
+
+all_accuracy_2 <- all_accuracy %>%
+  mutate(subnum = ifelse(subnum>1000, subnum-1000, subnum) ,
+         cond = as.character(cond))
+all_accuracy_2 <- dcast(all_accuracy_2, subnum ~ cond)
+write.csv(all_accuracy_2, "all_accuracy_2.csv")
+
+# block 3 
+all_accuracy <- all_data_2 %>% 
+  group_by(subnum, cond, block) %>% 
+  summarise(sub_acc = mean(accuracy)) %>% 
+  filter(block == 3) %>% 
+  ungroup()
+
+sp_acc <- all_accuracy[which(all_accuracy$cond=="SP"),]$sub_acc
+ct_acc <- all_accuracy[which(all_accuracy$cond=="ctrl"),]$sub_acc
+
+mean(sp_acc)
+sd(sp_acc)
+
+mean(ct_acc)
+sd(ct_acc)
+
+t.test(sp_acc, ct_acc, paired = TRUE, alternative = "greater")
+
+all_accuracy_2 <- all_accuracy %>%
+  mutate(subnum = ifelse(subnum>1000, subnum-1000, subnum) ,
+         cond = as.character(cond))
+all_accuracy_2 <- dcast(all_accuracy_2, subnum ~ cond)
+write.csv(all_accuracy_2, "all_accuracy_2.csv")
+
+```
+
+## plot for behavioral data 
+
+```{r E2 plot for data}
+
+# plots 
+all_data_2 %>% 
+  group_by(subnum, block,cond) %>% 
+  summarise(acc_subject = mean(accuracy)) -> data_sub
+
+
+data_sub %>% 
+  group_by(cond, block) %>% 
+  summarise(acc_group = mean(acc_subject),
+            acc_sem = (sd(acc_subject)/sqrt(length(acc_subject)))) -> data_block
+
+data_block$block = as.factor(data_block$block)
+
+# between ss sem
+ggplot() +
+  geom_point(data=data_block,aes(x=block,y=acc_group, color = cond),
+             size = 5,position = position_dodge(width = 0.2)) +
+  geom_errorbar(data=data_block, aes(x = block, y = acc_group, ymin = acc_group-acc_sem, ymax = acc_group+acc_sem, color = cond),
+                linewidth=1, width=0.2,position = position_dodge(width = 0.2)) +
+  scale_color_manual(values = c("coral","darkgrey")) +
+  ylim(0.65,0.8) +
+  annotate(geom="text", x=2.8, y=0.675, label="self-pacing", size=8, color="coral", fontface="bold") +
+  annotate(geom="text", x=2.8, y=0.66, label="control", size=8, color="darkgrey", fontface="bold") +
+  labs(x = "Block", y = "Proportion correct") +
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.title = element_text(size=16),
+        legend.text = element_text(size=14),
+        legend.position = "none")
+
+```
+
+## plot for visualizing fit 
+
+```{r E2 plot for visualizing fit} 
+mu_n = 0 
+sigma_n = 1
+mu_s_1 = 0.65
+mu_s_2 = 0.42
+sigma_s_1 = 1.69
+sigma_s_2 = 1.95
+x <- seq(2,8)
+
+sdt_func <- function(x, mu_s, sigma_s) {
+
+  calc_for_single_x <- function(single_x) {
+    term1 <- integrate(function(y) {
+      (1 / (sigma_s * sqrt(2 * pi))) * exp(-0.5 * ((y - mu_s) / sigma_s)^2) *
+        pnorm(y, mu_n, sigma_n)^(single_x - 1)
+    }, lower = -Inf, upper = Inf)$value
+    
+    term2 <- 0.5 * integrate(function(y) {
+      (single_x - 1) *
+        ((1 / (sigma_n * sqrt(2 * pi))) * exp(-0.5 * ((y - mu_n) / sigma_n)^2)) *
+        pnorm(y, mu_n, sigma_n)^(single_x - 2) *
+        pnorm(y, mu_s, sigma_s)
+    }, lower = -Inf, upper = Inf)$value
+    
+    term1 + term2
+  }
+  
+  sapply(x, calc_for_single_x)
+}
+
+fit_perf <- c(sdt_func(x, mu_s_1, sigma_s_1), 
+              sdt_func(x, mu_s_2, sigma_s_2))
+
+x = rep(seq(2, 8), 2)
+cond = c(rep("self-pacing", 7),
+         rep("control", 7))
+
+sdt_predicted = as.data.frame(cbind(x, cond, fit_perf))
+sdt_predicted$x = as.numeric(sdt_predicted$x)
+sdt_predicted$cond = factor(sdt_predicted$cond, 
+                            levels = c("self-pacing", "control"))
+sdt_predicted$fit_perf = as.numeric(sdt_predicted$fit_perf)
+
+data_block <- all_data_2 %>% 
+  group_by(cond, setSize) %>% 
+  summarize(mean_acc = mean(accuracy)) %>% 
+  mutate(setSize = as.numeric(as.character(setSize)))
+
+ggplot() +
+  geom_line(aes(x = x, y = fit_perf, group = cond, color = cond),
+            data = sdt_predicted, linewidth = 2) +
+  scale_color_manual(values = c("coral", "darkgrey")) +
+  geom_point(aes(x = setSize, y = mean_acc),
+    data = data_block[which(data_block$cond == "SP"),],
+    color = "black", fill = "coral", size = 4, stroke = 2, shape = 21) +
+  geom_point(aes(x = setSize, y = mean_acc),
+    data = data_block[which(data_block$cond == "ctrl"),],
+    color = "black", fill = "darkgrey", size = 4, stroke = 2, shape = 21) +
+  annotate(geom = "text", x = 7, y = 0.8, label = "self-pacing",
+    color = "coral", size = 6,  fontface="bold") +
+  annotate(geom = "text", x = 7, y = 0.78, label = "control",
+    color = "darkgrey", size = 6, fontface="bold") +
+  labs(x = "Set size", y = "Proportion correct") +
+  theme(plot.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        axis.title = element_text(size = 20),
+        legend.position = "none")
+
+
+```
+
+## plot for visualizing model performance 
+
+```{r E2 plot for visualizing sim}
+
+mu_s_1 = 0.2
+mu_s_2 = 0.5
+mu_s_3 = 0.8
+mu_s_4 = 1.1
+mu_s_5 = 1.4
+sigma_s_1 = 1
+sigma_s_2 = 1
+sigma_s_3 = 1
+sigma_s_4 = 1
+sigma_s_5 = 1
+
+mu_s_6 = 0.8
+mu_s_7 = 0.8
+mu_s_8 = 0.8
+mu_s_9 = 0.8
+mu_s_10 = 0.8
+sigma_s_6 = 0.6
+sigma_s_7 = 1
+sigma_s_8 = 1.4
+sigma_s_9 = 1.8
+sigma_s_10 = 2.2
+
+x <- seq(2,8)
+
+sim_perf_1 = c(sdt_func(x,mu_s_1,sigma_s_1), 
+               sdt_func(x,mu_s_2,sigma_s_2),
+               sdt_func(x,mu_s_3,sigma_s_3),
+               sdt_func(x,mu_s_4,sigma_s_4),
+               sdt_func(x,mu_s_5,sigma_s_5)) 
+
+sim_perf_2 = c(sdt_func(x,mu_s_6,sigma_s_6),
+               sdt_func(x,mu_s_7,sigma_s_7),
+               sdt_func(x,mu_s_8,sigma_s_8),
+               sdt_func(x,mu_s_9,sigma_s_9),
+               sdt_func(x,mu_s_10,sigma_s_10))
+
+x = rep(seq(2,8),5)
+cond = c(rep("mu=0.2 sigma=1",7),
+         rep("mu=0.5 sigma=1",7),
+         rep("mu=0.8 sigma=1",7),
+         rep("mu=1.1 sigma=1",7),
+         rep("mu=1.4 sigma=1",7))
+sdt_predicted = as.data.frame(cbind(x,cond,sim_perf_1))
+sdt_predicted$x = as.numeric(sdt_predicted$x)
+sdt_predicted$cond = as.factor(sdt_predicted$cond)
+sdt_predicted$sim_perf_1 = as.numeric(sdt_predicted$sim_perf_1)
+
+
+plotmu <- ggplot() + 
+  geom_line(aes(x=x, y=sim_perf_1, group=cond, color=cond), data = sdt_predicted, linewidth = 2) + 
+  xlim(2,10) +
+  scale_color_manual(values = c("#CCCCCC","#999999","#666666","#333333","#000000")) + 
+  annotate(geom="text", x=9.2, y=0.585, label=as.character(expression(~mu == 0.2)), 
+           color="#CCCCCC", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.62, label=as.character(expression(~mu == 0.5)), 
+           color="#999999", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.665, label=as.character(expression(~mu == 0.8)), 
+           color="#666666", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.71, label=as.character(expression(~mu == 1.1)), 
+           color="#333333", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.75, label=as.character(expression(~mu == 1.4)), 
+           color="#000000", size=6,parse=T) + 
+  labs(title = "\u03c3 = 1", x = "set sizes", y = "P(C)") + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.position = 'none')
+
+
+x = rep(seq(2,8),5)
+cond2 = c(rep("mu=0.8 sigma=0.6",7),
+         rep("mu=0.8 sigma=1",7),
+         rep("mu=0.8 sigma=1.4",7),
+         rep("mu=0.8 sigma=1.8",7),
+         rep("mu=0.8 sigma=2.2",7))
+sdt_predicted2 = as.data.frame(cbind(x,cond2,sim_perf_2))
+sdt_predicted2$x = as.numeric(sdt_predicted2$x)
+sdt_predicted2$cond2 = as.factor(sdt_predicted2$cond2)
+sdt_predicted2$sim_perf_2 = as.numeric(sdt_predicted2$sim_perf_2)
+
+plotsigma <- ggplot() + 
+  geom_line(aes(x=x, y=sim_perf_2, group=cond2, color=cond2), data = sdt_predicted2, linewidth = 2) + 
+  xlim(2,10) +   
+  scale_color_manual(values = c("#CCCCCC","#999999","#666666","#333333","#000000")) + 
+  annotate(geom="text", x=9.2, y=0.635, label=as.character(expression(~sigma == 0.6)), 
+           color="#CCCCCC", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.66, label=as.character(expression(~sigma == 0.1)), 
+           color="#999999", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.68, label=as.character(expression(~sigma == 1.4)), 
+           color="#666666", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.695, label=as.character(expression(~sigma == 1.8)), 
+           color="#333333", size=6,parse=T) + 
+  annotate(geom="text", x=9.2, y=0.71, label=as.character(expression(~sigma == 2.2)), 
+           color="#000000", size=6,parse=T) + 
+  labs(title = "\u00b5 = 0.8", x = "set sizes", y = "P(C)") + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.position = 'none')
+
+cmb_plot <- ggarrange(plotmu + rremove("ylab") + rremove("xlab"), 
+                      plotsigma + rremove("ylab") + rremove("xlab") + rremove("y.text") + rremove("y.ticks"), 
+                      ncol = 2, nrow = 1)
+
+annotate_figure(cmb_plot, left = textGrob("Proportion correct", rot = 90, gp = gpar(cex = 1.5)),
+                bottom = textGrob("Set size", gp = gpar(cex = 1.5)))
+
+```
+
+## plot for visualization distributions
+
+```{r E2 plot for visualizing sdt distribution}
+
+x0 <- seq(-10, 20, length=10000)
+y0 <- dnorm(x0)
+x1 <- x0*1.69 + 0.65 
+y1 <- dnorm(x0, 0.65, 1.69)
+x2 <- x0*1.95 + 0.42 
+y2 <- dnorm(x0, 0.42, 1.95)
+
+# Max of 3 lures distribution
+cdf_lure <- pnorm(x0)
+pdf_max3 <- 3 * cdf_lure^2 * dnorm(x0)
+
+# Max of 7 lures distribution
+pdf_max7 <- 7 * cdf_lure^6 * dnorm(x0)
+
+plotsp <- ggplot() + 
+  geom_line(aes(x=x0, y=y0), linewidth=1.2) + # 1 lure
+  geom_line(aes(x = x0, y = pdf_max3), linewidth=1.2, linetype = "dashed") + # 3 lure
+  geom_line(aes(x = x0, y = pdf_max7), linewidth=1.2, linetype = "dotted") + # 7 lure
+  
+  geom_line(aes(x=x1, y=y1), color ="coral", linewidth=1.2) + # target 
+  labs(x = "internal response", y = "probability") + 
+  annotate(geom="text", x=7, y=0.33, label=as.character(expression("self-pacing: "~mu == 0.65 ~sigma==1.69)), 
+           color="coral", size=6, parse=T) + 
+  annotate(geom = "text", x = -2.6, y = 0.38, 
+           label = "1 distractor", size = 6) + 
+  annotate(geom = "text", x = -1.65, y = 0.5, 
+           label = "3 distractors", size = 6) + 
+  annotate(geom = "text", x =  3.4, y = 0.62, 
+           label = "7 distractors", size = 6) + 
+  xlim(-8,12) + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.title = element_text(size=16),
+        legend.text = element_text(size=14))
+
+plotctrl <- ggplot() + 
+  geom_line(aes(x=x0, y=y0), linewidth=1.2) + # 1 lure
+  geom_line(aes(x = x0, y = pdf_max3), linewidth=1.2, linetype = "dashed") + # 3 lure
+  geom_line(aes(x = x0, y = pdf_max7), linewidth=1.2, linetype = "dotted") + # 7 lure
+  
+  geom_line(aes(x=x2, y=y2), color ="darkgrey", linewidth=1.2) + # target 
+  labs(x = "internal response", y = "probability") + 
+  annotate(geom="text", x=7, y=0.33, label=as.character(expression("control: "~mu == 0.42 ~sigma==1.96)), 
+           color="darkgrey", size=6, parse=T) + 
+  xlim(-8,12) + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.title = element_text(size=16),
+        legend.text = element_text(size=14)) 
+
+
+cmb_plot <- ggarrange(plotsp + rremove("ylab") + rremove("xlab"), 
+                      plotctrl + rremove("ylab") + rremove("xlab"), 
+                      ncol = 1, nrow = 2)
+
+annotate_figure(cmb_plot, left = textGrob("Probability", rot = 90, gp = gpar(cex = 1.3)),
+                bottom = textGrob("Internal response", gp = gpar(cex = 1.3)))
+
+```
+
+## sdt model output and comparison 
+
+```{r E2 sdt model fit}
+
+n = 6
+
+sdt_model_output <- colMeans(all_sdt_sim)
+
+m1mu1 <- sdt_model_output["m1mu1"]
+m1mu2 <- sdt_model_output["m1mu2"]
+m1sigma1 <- sdt_model_output["m1sigma1"]
+m1sigma2 <- sdt_model_output["m1sigma2"]
+RSS_ave_1<- sdt_model_output["m1rss"]
+  
+m2mu1 <- sdt_model_output["m2mu1"]
+m2mu2 <- sdt_model_output["m2mu2"]
+m2sigma1 <- sdt_model_output["m2sigma1"]
+RSS_ave_2<- sdt_model_output["m2rss"]
+
+m3mu1 <- sdt_model_output["m3mu1"]
+m3sigma1 <- sdt_model_output["m3sigma1"]
+m3sigma2 <- sdt_model_output["m3sigma2"]
+RSS_ave_3<- sdt_model_output["m3rss"]
+
+m4mu1 <- sdt_model_output["m4mu1"]
+m4sigma1 <- sdt_model_output["m4sigma1"]
+RSS_ave_4<- sdt_model_output["m4rss"]
+
+all_acc <- all_data_2 %>% 
+  group_by(cond, setSize) %>% 
+  summarise(acc = mean(accuracy))
+
+# model 1 2mu-2sigma
+y_hat_1 <- c(sdt_func(c(2,4,8), m1mu1, m1sigma1), 
+             sdt_func(c(2,4,8), m1mu2, m1sigma2))
+
+
+RSS_1 = sum((all_acc$acc - y_hat_1)^2)
+
+aic_reest_1 <- log(RSS_1/n)*n + 2*4
+bic_reest_1 <- log(RSS_1/n)*n + log(n)*4
+
+# model 2 2mu-1sigma
+y_hat_2 <- c(sdt_func(c(2,4,8), m2mu1, m2sigma1), 
+             sdt_func(c(2,4,8), m2mu2, m2sigma1))
+
+RSS_2 = sum((all_acc$acc - y_hat_2)^2)
+
+aic_reest_2 <- log(RSS_2/n)*n + 2*3
+bic_reest_2 <- log(RSS_2/n)*n + log(n)*3
+
+# model 3 1mu-2sigma
+y_hat_3 <- c(sdt_func(c(2,4,8), m3mu1, m3sigma1), 
+             sdt_func(c(2,4,8), m3mu1, m3sigma2))
+
+RSS_3 = sum((all_acc$acc - y_hat_3)^2)
+
+aic_reest_3 <- log(RSS_3/n)*n + 2*3
+bic_reest_3 <- log(RSS_3/n)*n + log(n)*3
+
+# model 4 1mu-1sigma
+y_hat_4 <- c(sdt_func(c(2,4,8), m4mu1, m4sigma1), 
+             sdt_func(c(2,4,8), m4mu1, m4sigma1))
+
+RSS_4 = sum((all_acc$acc - y_hat_4)^2)
+
+aic_reest_4 <- log(RSS_4/n)*n + 2*2
+bic_reest_4 <- log(RSS_4/n)*n + log(n)*2
+
+
+model_1_all <- c(m1mu1, m1mu2, m1sigma1, m1sigma2, RSS_ave_1, RSS_1, aic_reest_1, bic_reest_1)
+model_2_all <- c(m2mu1, m2mu2, m2sigma1, m2sigma1, RSS_ave_2, RSS_2, aic_reest_2, bic_reest_2)
+model_3_all <- c(m3mu1, m3mu1, m3sigma1, m3sigma2, RSS_ave_3, RSS_3, aic_reest_3, bic_reest_3)
+model_4_all <- c(m4mu1, m4mu1, m4sigma1, m4sigma1, RSS_ave_4, RSS_4, aic_reest_4, bic_reest_4)
+
+model_all <- data.frame(rbind(model_1_all, model_2_all, model_3_all, model_4_all))
+colnames(model_all) = c('mu1', 'mu2', 'sigma1', 'sigma2', 'rss_ave', 'rss_reest', 'aic_reest', 'bic_reest')
+model_all
+
+
+# akaike weight 
+AIC_values = c(aic_reest_1, aic_reest_2, aic_reest_3, aic_reest_4)
+delta_AIC <- AIC_values - min(AIC_values)
+likelihood <- exp(-delta_AIC / 2)
+akaike_weights <- likelihood / sum(likelihood)
+
+akaike_weights
+
+all_rss <- all_sdt_sim[,c(2,8,12,16,19)]
+
+all_rss <- all_rss %>%
+  mutate(
+    m1_win = as.integer(m1rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m2_win = as.integer(m2rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m3_win = as.integer(m3rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m4_win = as.integer(m4rss == pmin(m1rss, m2rss, m3rss, m4rss))
+  )
+
+mean(all_rss$m1_win)
+mean(all_rss$m2_win)
+mean(all_rss$m3_win)
+mean(all_rss$m4_win)
+
+```
+
+## pes 
+
+```{r pes}
+
+all_data_2$follow_correct   <- NA 
+all_data_2$follow_incorrect <- NA 
+
+all_data_2 <- all_data_2 %>%
+  filter(cond == "SP") %>% 
+  group_by(subnum, block) %>%  
+  mutate(
+    follow_correct = lag(accuracy) == 1,  
+    follow_incorrect = lag(accuracy) == 0  
+  ) %>%
+  ungroup() 
+
+data_following_correct <- all_data_2[which(all_data_2$follow_correct==T),]
+data_following_incorrect <- all_data_2[which(all_data_2$follow_incorrect==T),]
+
+data_following_correct %>% 
+  group_by(subnum, setSize) %>% 
+  summarise(iti = mean(iti)) %>% 
+  ungroup()-> data_following_correct
+
+data_following_incorrect %>% 
+  group_by(subnum, setSize) %>% 
+  summarise(iti = mean(iti)) %>% 
+  ungroup() -> data_following_incorrect
+
+all_data_2 %>% 
+  filter(!is.na(follow_correct)) %>% 
+  group_by(setSize, follow_correct) %>% 
+  summarise(iti_mean = mean(iti), 
+            iti_sem = sd(iti)/sqrt(length(iti))) %>% 
+  mutate(follow_correct = ifelse(follow_correct==FALSE, "incorrect", "correct"))-> iti_data_plot
+
+
+ggplot(iti_data_plot, aes(x = setSize, y = iti_mean, fill = follow_correct)) + 
+  geom_bar(stat = "identity", width = 0.5, position = position_dodge(0.5)) + 
+  geom_errorbar(aes(x = setSize, 
+                    ymin = iti_mean - iti_sem, 
+                    ymax = iti_mean + iti_sem), 
+                position = position_dodge(0.5), linewidth = 1.3, width=0.3) +
+  labs(x = "Set size", y = "ITI", fill = "Preceding trials") + 
+  scale_fill_manual(values=c("#519670", "#89303f")) + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.title = element_text(size=16),
+        legend.text = element_text(size=14))
+
+correct_iti_8 <- data_following_correct[which(data_following_correct$setSize==8),]$iti 
+correct_iti_4 <- data_following_correct[which(data_following_correct$setSize==4),]$iti 
+correct_iti_2 <- data_following_correct[which(data_following_correct$setSize==2),]$iti 
+
+incorrect_iti_8 <- data_following_incorrect[which(data_following_incorrect$setSize==8),]$iti 
+incorrect_iti_4 <- data_following_incorrect[which(data_following_incorrect$setSize==4),]$iti 
+incorrect_iti_2 <- data_following_incorrect[which(data_following_incorrect$setSize==2),]$iti 
+
+t.test(correct_iti_8, incorrect_iti_8, paired = T)
+t.test(correct_iti_4, incorrect_iti_4, paired = T)
+t.test(correct_iti_2, incorrect_iti_2, paired = T)
+
+iti_8 = data.frame(cbind(correct_iti_8, incorrect_iti_8))
+iti_4 = data.frame(cbind(correct_iti_4, incorrect_iti_4))
+iti_2 = data.frame(cbind(correct_iti_2, incorrect_iti_2))
+
+# write.csv(iti_8, "iti_8.csv")
+# write.csv(iti_4, "iti_4.csv")
+# write.csv(iti_2, "iti_2.csv")
+
+```
+
+## iti of correct vs incorrect 
+
+```{r iti of correct vs incorrect}
+
+data_iti_acc <- all_data_2 %>% 
+  filter(iti < 2) %>% 
+  group_by(subnum, accuracy) %>% 
+  summarise(iti_mean = mean(iti))
+
+t.test(data_iti_acc[which(data_iti_acc$accuracy==1),]$iti_mean,
+       data_iti_acc[which(data_iti_acc$accuracy==0),]$iti_mean, paired = T)
+
+```
+
+## plot for sw model fit 
+
+```{r E2 plot for sw model fit}
+
+# for deciding cut off 
+ggplot(all_data_2) + 
+  geom_density(aes(x = iti), linewidth = 1.2) +
+  xlim(0, 4) +
+  labs(x = "ITI", y = "Density") +
+  geom_vline(xintercept = 0.2, linetype = "dashed", linewidth = 1, color = "red") + 
+  geom_vline(xintercept = 2, linetype = "dashed", linewidth = 1, color = "red") + 
+  theme(plot.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        axis.title = element_text(size = 20),
+        legend.position = "none")
+
+nrow(all_data_2[which(all_data_2$rt < 2),])/nrow(all_data_2)
+
+iti_8 <- all_data_2[which(all_data_2$setSize==8&all_data_2$cond=="SP"),]$iti
+iti_8 <- iti_8[iti_8>0.2 & iti_8<2]
+iti_4 <- all_data_2[which(all_data_2$setSize==4&all_data_2$cond=="SP"),]$iti
+iti_4 <- iti_4[iti_4>0.2 & iti_4<2]
+iti_2 <- all_data_2[which(all_data_2$setSize==2&all_data_2$cond=="SP"),]$iti
+iti_2 <- iti_2[iti_2>0.2 & iti_2<2]
+
+sw_func <- function(x, gamma, alpha, theta) {
+  ifelse(x > theta ,alpha/(sqrt(2*pi*abs(x-theta)^3)) * exp(-(alpha-gamma*(x-theta))^2/(2*(x-theta))), 0)
+}
+
+density_8 <- density(iti_8)
+y = density_8$y
+x = density_8$x
+swfit_8 <- nls(y ~ sw_func(x, gamma, alpha, theta), 
+               start=list(gamma=2, alpha=1, theta=0.2)) #, control = list(maxiter = 150, minFactor = 1e-09)
+myfit_8 <- function(x){
+  ifelse(x > coef(swfit_8)[3], coef(swfit_8)[2]/(sqrt(2*pi*abs(x-coef(swfit_8)[3])^3)) * exp(-(coef(swfit_8)[2]-coef(swfit_8)[1]*(x-coef(swfit_8)[3]))^2/(2*(x-coef(swfit_8)[3]))), 0)
+}
+
+density_4 <- density(iti_4)
+y = density_4$y
+x = density_4$x
+swfit_4 <- nls(y ~ sw_func(x, gamma, alpha, theta), 
+               start=list(gamma=2, alpha=1, theta=0.2)) 
+myfit_4 <- function(x){
+  ifelse(x > coef(swfit_4)[3], coef(swfit_4)[2]/(sqrt(2*pi*abs(x-coef(swfit_4)[3])^3)) * exp(-(coef(swfit_4)[2]-coef(swfit_4)[1]*(x-coef(swfit_4)[3]))^2/(2*(x-coef(swfit_4)[3]))), 0)
+}
+
+density_2 <- density(iti_2)
+y = density_2$y
+x = density_2$x
+swfit_2 <- nls(y ~ sw_func(x, gamma, alpha, theta), 
+               start=list(gamma=2, alpha=1, theta=0.2)) 
+myfit_2 <- function(x){
+  ifelse(x > coef(swfit_2)[3], coef(swfit_2)[2]/(sqrt(2*pi*abs(x-coef(swfit_2)[3])^3)) * exp(-(coef(swfit_2)[2]-coef(swfit_2)[1]*(x-coef(swfit_2)[3]))^2/(2*(x-coef(swfit_2)[3]))), 0)
+}
+
+# theta = 0.152 
+
+ggplot() + 
+  geom_density(aes(x=iti_8), color = "#D85356", linewidth = 1) + 
+  geom_density(aes(x=iti_4), color = "#D7AA36", linewidth = 1) + 
+  geom_density(aes(x=iti_2), color = "#2B9FC9", linewidth = 1) + 
+  xlim(0.12,1.1) + 
+  annotate(geom="text", x=0.8, y=2.2, label=as.character(expression("set size of 2: "~gamma == 2.12 ~alpha==0.59)), color="#2B9FC9", size=5, parse=T) + 
+  annotate(geom="text", x=0.8, y=2.5, label=as.character(expression("set size of 4: "~gamma == 2.19 ~alpha==0.62)), color="#D7AA36", size=5, parse=T) + 
+  annotate(geom="text", x=0.8, y=2.8, label=as.character(expression("set size of 8: "~gamma == 2.23 ~alpha==0.64)), color="#D85356", size=5, parse=T) + 
+  labs(title = "", x = "ITI", y = "Density") + 
+  theme(plot.title = element_text(size=20),
+        axis.text = element_text(size=16),
+        axis.title = element_text(size=20),
+        legend.title = element_text(size=16),
+        legend.text = element_text(size=14))
+
+
+```
+
+## sw model output and comparison 
+
+```{r sw model output and comparison }
+theta = 0.15
+
+sw_model_output <- colMeans(all_sw_sim)
+
+m1gamma1 <- sw_model_output["m1gamma1"]
+m1gamma2 <- sw_model_output["m1gamma2"]
+m1gamma3 <- sw_model_output["m1gamma3"]
+m1alpha1 <- sw_model_output["m1alpha1"]
+m1alpha2 <- sw_model_output["m1alpha2"]
+m1alpha3 <- sw_model_output["m1alpha3"]
+
+m2gamma1 <- sw_model_output["m2gamma1"]
+m2gamma2 <- sw_model_output["m2gamma2"]
+m2gamma3 <- sw_model_output["m2gamma3"]
+m2alpha1 <- sw_model_output["m2alpha1"]
+m2alpha2 <- sw_model_output["m2alpha1"]
+m2alpha3 <- sw_model_output["m2alpha1"]
+
+m3gamma1 <- sw_model_output["m3gamma1"]
+m3gamma2 <- sw_model_output["m3gamma1"]
+m3gamma3 <- sw_model_output["m3gamma1"]
+m3alpha1 <- sw_model_output["m3alpha1"]
+m3alpha2 <- sw_model_output["m3alpha2"]
+m3alpha3 <- sw_model_output["m3alpha3"]
+
+m4gamma1 <- sw_model_output["m4gamma1"]
+m4gamma2 <- sw_model_output["m4gamma1"]
+m4gamma3 <- sw_model_output["m4gamma1"]
+m4alpha1 <- sw_model_output["m4alpha1"]
+m4alpha2 <- sw_model_output["m4alpha1"]
+m4alpha3 <- sw_model_output["m4alpha1"]
+
+n = 512*3 
+RSS <- rep(NA, 4)
+model_aic <- rep(NA, 4)
+model_bic <- rep(NA, 4)
+
+for (i in 1:4){
+    
+  gamma_8 <- get(paste0('m',i,'gamma1'))
+  gamma_4 <- get(paste0('m',i,'gamma2'))
+  gamma_2 <- get(paste0('m',i,'gamma3'))
+  
+  alpha_8 <- get(paste0('m',i,'alpha1'))
+  alpha_4 <- get(paste0('m',i,'alpha2'))
+  alpha_2 <- get(paste0('m',i,'alpha3'))
+  
+  if (i == 1) {k = 6}
+  else if (i == 2 | i == 3) {k = 4}
+  else{k = 2}
+  
+  density_8 <- density(iti_8)
+  y_8 = density_8$y
+  x_8 = density_8$x
+  myfit_8 <- function(x){
+    ifelse(x > theta, 
+           alpha_8/(sqrt(2*pi*abs(x-theta)^3)) *
+             exp(-(alpha_8-gamma_8*(x-theta))^2/(2*(x-theta))), 0)
+  }
+  
+  density_4 <- density(iti_4)
+  y_4 = density_4$y
+  x_4 = density_4$x
+  myfit_4 <- function(x){
+    ifelse(x > theta, 
+           alpha_4/(sqrt(2*pi*abs(x-theta)^3)) * 
+             exp(-(alpha_4-gamma_4*(x-theta))^2/(2*(x-theta))), 0)
+  }
+  
+  density_2 <- density(iti_2)
+  y_2 = density_2$y
+  x_2 = density_2$x
+  myfit_2 <- function(x){
+    ifelse(x > theta, 
+           alpha_2/(sqrt(2*pi*abs(x-theta)^3)) * 
+             exp(-(alpha_2-gamma_2*(x-theta))^2/(2*(x-theta))), 0)
+  }
+  
+  RSS[i] = sum((y_8 - myfit_8(x_8))^2) + sum((y_4 - myfit_4(x_4))^2) + sum((y_2 - myfit_2(x_2))^2)
+  
+  model_aic[i] <- log(RSS[i]/n)*n + 2*k
+  model_bic[i] <- log(RSS[i]/n)*n + log(n)*k
+
+}
+
+all_rss <- all_sw_sim[,c(10,15,20,23)]
+
+all_rss <- all_rss %>%
+  mutate(
+    m1_win = as.integer(m1rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m2_win = as.integer(m2rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m3_win = as.integer(m3rss == pmin(m1rss, m2rss, m3rss, m4rss)),
+    m4_win = as.integer(m4rss == pmin(m1rss, m2rss, m3rss, m4rss))
+  )
+
+mean(all_rss$m1_win)
+mean(all_rss$m2_win)
+mean(all_rss$m3_win)
+mean(all_rss$m4_win)
+
+# akaike weight 
+AIC_values = model_aic
+delta_AIC <- AIC_values - min(AIC_values)
+likelihood <- exp(-delta_AIC / 2)
+akaike_weights <- likelihood / sum(likelihood)
+
+akaike_weights
+```
